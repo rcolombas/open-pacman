@@ -1,6 +1,6 @@
 # SPEC 02 — Salida de los fantasmas de la pen
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 01
 > **Fecha:** 2026-12-30
 > **Objetivo:** Hacer que los cuatro fantasmas salgan de la pen al empezar a moverse, recorran el mapa y no puedan volver a quedar atrapados en ella.
