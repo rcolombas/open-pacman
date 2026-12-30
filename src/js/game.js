@@ -13,6 +13,14 @@ const OPPOSITE = { left: 'right', right: 'left', up: 'down', down: 'up' };
 const PACMAN_SPEED = 0.125; // 1/8 celda/frame -> alinea cada 8 frames
 const GHOST_SPEED = 0.1;    // 1/10 celda/frame
 
+// Zona de la pen: rectangulo interior (coordenadas de MAZE).
+const PEN_AREA = { minX: 11, maxX: 16, minY: 13, maxY: 15 };
+// Celdas exteriores sobre la puerta por las que se sale de la pen.
+const PEN_EXITS = [
+  { x: 13, y: 11 },
+  { x: 14, y: 11 },
+];
+
 // Crea una partida nueva. Copia MAZE (pristino) a game.grid para poder comer
 // dots sin destruir el original, y reiniciar.
 function createGame() {
@@ -42,6 +50,7 @@ function createGame() {
       dir: 'up',
       speed: GHOST_SPEED,
       kind: g.kind,
+      exiting: true,
     } ) ),
   };
 }
@@ -62,6 +71,16 @@ function isWall( grid, x, y, actor ) {
   return false;
 }
 
+// Zona de la pen: rectangulo interior mas las celdas de puerta (3).
+function isInPen( grid, x, y ) {
+  if ( y < 0 || y >= grid.length || x < 0 || x >= grid[ 0 ].length ) return false;
+  if ( grid[ y ][ x ] === 3 ) return true;
+  return (
+    x >= PEN_AREA.minX && x <= PEN_AREA.maxX &&
+    y >= PEN_AREA.minY && y <= PEN_AREA.maxY
+  );
+}
+
 // Puede el actor avanzar desde (x,y) en la direccion dir?
 function canMove( grid, x, y, dir, actor ) {
   const d = DIRS[ dir ];
@@ -70,7 +89,10 @@ function canMove( grid, x, y, dir, actor ) {
   const ty = y + d.y;
   // Tunel: salir por un borde en la fila del tunel siempre es valido.
   if ( ty === TUNNEL_ROW && ( tx < 0 || tx >= grid[ 0 ].length ) ) return true;
-  return !isWall( grid, tx, ty, actor );
+  if ( isWall( grid, tx, ty, actor ) ) return false;
+  // Puerta de un solo sentido: un fantasma fuera de la pen no puede entrar.
+  if ( actor === 'ghost' && grid[ ty ][ tx ] === 3 && !isInPen( grid, x, y ) ) return false;
+  return true;
 }
 
 function wrapTunnel( a, width ) {
@@ -149,6 +171,7 @@ function ghostNeighbor( grid, x, y, dir ) {
     else if ( nx >= width ) nx -= width;
   }
   if ( isWall( grid, nx, ny, 'ghost' ) ) return null;
+  if ( grid[ ny ][ nx ] === 3 && !isInPen( grid, x, y ) ) return null;
   return { x: nx, y: ny };
 }
 
@@ -176,6 +199,25 @@ function shortestPathDir( grid, from, target ) {
   for ( const dir of Object.keys( DIRS ) ) {
     const next = ghostNeighbor( grid, from.x, from.y, dir );
     if ( next && dist[ next.y ][ next.x ] === startDist - 1 ) return dir;
+  }
+  return null;
+}
+
+// Primer paso de la ruta mas corta desde la pen hasta una celda de salida.
+// BFS hacia delante para respetar la puerta de un solo sentido.
+function exitDir( grid, from ) {
+  const visited = grid.map( ( row ) => row.map( () => false ) );
+  const queue = [ { x: from.x, y: from.y, first: null } ];
+  visited[ from.y ][ from.x ] = true;
+  for ( let head = 0; head < queue.length; head++ ) {
+    const cur = queue[ head ];
+    if ( PEN_EXITS.some( ( e ) => e.x === cur.x && e.y === cur.y ) ) return cur.first;
+    for ( const dir of Object.keys( DIRS ) ) {
+      const next = ghostNeighbor( grid, cur.x, cur.y, dir );
+      if ( !next || visited[ next.y ][ next.x ] ) continue;
+      visited[ next.y ][ next.x ] = true;
+      queue.push( { x: next.x, y: next.y, first: cur.first || dir } );
+    }
   }
   return null;
 }
@@ -230,7 +272,15 @@ function moveGhost( game, g ) {
   if ( aligned( g.x ) && aligned( g.y ) ) {
     g.x = Math.round( g.x );
     g.y = Math.round( g.y );
-    decideGhost( game, g );
+
+    if ( g.exiting && !isInPen( grid, g.x, g.y ) ) g.exiting = false;
+
+    if ( g.exiting ) {
+      g.dir = exitDir( grid, { x: g.x, y: g.y } ) || g.dir;
+    } else {
+      decideGhost( game, g );
+    }
+
     if ( !canMove( grid, g.x, g.y, g.dir, 'ghost' ) ) return;
   }
 
@@ -250,6 +300,7 @@ function resetPositions( game ) {
     g.x = GHOST_STARTS[ i ].x;
     g.y = GHOST_STARTS[ i ].y;
     g.dir = 'up';
+    g.exiting = true;
   } );
 }
 
