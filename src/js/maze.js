@@ -52,8 +52,10 @@ const MAZE = MAZE_STR.map( ( row ) => row.split( '' ).map( parseTile ) );
 const TUNNEL_ROW = 14;
 const PACMAN_START = { x: 13, y: 23 };
 const GHOST_STARTS = [
-  { x: 13, y: 14, kind: 'hunter' }, // dentro de la pen
-  { x: 14, y: 14, kind: 'random' }, // dentro de la pen
+  { x: 13, y: 14, kind: 'chaser' },   // rojo (indice 0)
+  { x: 14, y: 14, kind: 'flanker' },  // cian (indice 1)
+  { x: 13, y: 13, kind: 'ambusher' }, // rosa (indice 2)
+  { x: 14, y: 13, kind: 'wanderer' }, // naranja (indice 3)
 ];
 
 window.MAZE = MAZE;

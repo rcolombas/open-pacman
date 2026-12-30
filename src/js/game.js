@@ -110,34 +110,116 @@ function movePacman( game ) {
   wrapTunnel( p, width );
 }
 
-function decideGhost( game, g ) {
-  const grid = game.grid;
-  const p = game.pacman;
-
+// Direcciones permitidas para el fantasma: todas menos el giro de 180.
+function ghostChoices( game, g ) {
   const options = Object.keys( DIRS ).filter(
-    ( dir ) => dir !== OPPOSITE[ g.dir ] && canMove( grid, g.x, g.y, dir, 'ghost' )
+    ( dir ) => dir !== OPPOSITE[ g.dir ] && canMove( game.grid, g.x, g.y, dir, 'ghost' )
   );
   // Sin salida (callejon): permitir el giro de 180.
-  const choices = options.length ? options : [ '' + OPPOSITE[ g.dir ] ];
+  return options.length ? options : [ OPPOSITE[ g.dir ] ];
+}
 
-  if ( g.kind === 'hunter' ) {
-    const px = Math.round( p.x );
-    const py = Math.round( p.y );
-    let best = choices[ 0 ];
-    let bestDist = Infinity;
-    for ( const dir of choices ) {
-      const d = DIRS[ dir ];
-      const nx = g.x + d.x;
-      const ny = g.y + d.y;
-      const dist = Math.abs( nx - px ) + Math.abs( ny - py );
-      if ( dist < bestDist ) {
-        bestDist = dist;
-        best = dir;
-      }
+// Direccion que minimiza (o maximiza si farthest) la distancia Manhattan a target.
+// Desempate: orden de DIRS.
+function greedyDir( game, g, choices, target, farthest ) {
+  let best = choices[ 0 ];
+  let bestDist = farthest ? -Infinity : Infinity;
+  for ( const dir of choices ) {
+    const d = DIRS[ dir ];
+    const nx = g.x + d.x;
+    const ny = g.y + d.y;
+    const dist = Math.abs( nx - target.x ) + Math.abs( ny - target.y );
+    const better = farthest ? dist > bestDist : dist < bestDist;
+    if ( better ) {
+      bestDist = dist;
+      best = dir;
     }
-    g.dir = best;
-  } else {
-    g.dir = choices[ Math.floor( Math.random() * choices.length ) ];
+  }
+  return best;
+}
+
+// Celda vecina transitable para un fantasma (con wrap del tunel) o null.
+function ghostNeighbor( grid, x, y, dir ) {
+  const width = grid[ 0 ].length;
+  const d = DIRS[ dir ];
+  let nx = x + d.x;
+  const ny = y + d.y;
+  if ( ny === TUNNEL_ROW ) {
+    if ( nx < 0 ) nx += width;
+    else if ( nx >= width ) nx -= width;
+  }
+  if ( isWall( grid, nx, ny, 'ghost' ) ) return null;
+  return { x: nx, y: ny };
+}
+
+// BFS desde target: devuelve el primer paso de la ruta mas corta desde from.
+function shortestPathDir( grid, from, target ) {
+  const width = grid[ 0 ].length;
+  const height = grid.length;
+  if ( target.x < 0 || target.x >= width || target.y < 0 || target.y >= height ) return null;
+
+  const dist = grid.map( ( row ) => row.map( () => -1 ) );
+  dist[ target.y ][ target.x ] = 0;
+  const queue = [ target ];
+  for ( let head = 0; head < queue.length; head++ ) {
+    const cur = queue[ head ];
+    for ( const dir of Object.keys( DIRS ) ) {
+      const next = ghostNeighbor( grid, cur.x, cur.y, dir );
+      if ( !next || dist[ next.y ][ next.x ] !== -1 ) continue;
+      dist[ next.y ][ next.x ] = dist[ cur.y ][ cur.x ] + 1;
+      queue.push( next );
+    }
+  }
+
+  const startDist = dist[ from.y ][ from.x ];
+  if ( startDist <= 0 ) return null;
+  for ( const dir of Object.keys( DIRS ) ) {
+    const next = ghostNeighbor( grid, from.x, from.y, dir );
+    if ( next && dist[ next.y ][ next.x ] === startDist - 1 ) return dir;
+  }
+  return null;
+}
+
+function decideGhost( game, g ) {
+  const p = game.pacman;
+  const choices = ghostChoices( game, g );
+
+  if ( g.kind === 'chaser' ) {
+    const target = { x: Math.round( p.x ), y: Math.round( p.y ) };
+    const dir = shortestPathDir( game.grid, { x: g.x, y: g.y }, target );
+    g.dir = choices.includes( dir ) ? dir : greedyDir( game, g, choices, target );
+  } else if ( g.kind === 'ambusher' ) {
+    const d = DIRS[ p.dir ];
+    const target = {
+      x: Math.round( p.x ) + d.x * 4,
+      y: Math.round( p.y ) + d.y * 4,
+    };
+    g.dir = greedyDir( game, g, choices, target );
+  } else if ( g.kind === 'flanker' ) {
+    const d = DIRS[ p.dir ];
+    const ahead = {
+      x: Math.round( p.x ) + d.x * 2,
+      y: Math.round( p.y ) + d.y * 2,
+    };
+    const chaser = game.ghosts.find( ( ghost ) => ghost.kind === 'chaser' );
+    const cx = Math.round( chaser.x );
+    const cy = Math.round( chaser.y );
+    const target = {
+      x: cx + ( ahead.x - cx ) * 2,
+      y: cy + ( ahead.y - cy ) * 2,
+    };
+    g.dir = greedyDir( game, g, choices, target );
+  } else if ( g.kind === 'wanderer' ) {
+    const target = { x: Math.round( p.x ), y: Math.round( p.y ) };
+    const dist =
+      Math.abs( Math.round( g.x ) - target.x ) + Math.abs( Math.round( g.y ) - target.y );
+    if ( dist > 8 ) {
+      g.dir = greedyDir( game, g, choices, target );
+    } else if ( dist < 4 ) {
+      g.dir = greedyDir( game, g, choices, target, true );
+    } else {
+      g.dir = choices[ Math.floor( Math.random() * choices.length ) ];
+    }
   }
 }
 
